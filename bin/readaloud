@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# readaloud — speak a text/Markdown file (or stdin) aloud with Piper TTS.
+#
+# Installed + wired onto PATH by dotfiles/install.sh's 'piper' section, which
+# symlinks this tracked script into ~/.local/bin. It strips Markdown noise
+# (headers, emphasis, link URLs, table pipes) so the synth/voice doesn't read
+# `#`, `|`, and raw URLs aloud, then synthesizes with the ~/.venvs/piper voice
+# and plays the result.
+#
+# Usage:
+#   readaloud FILE.md              # clean Markdown, then speak
+#   readaloud -                    # read text from stdin
+#   readaloud --raw FILE.txt       # skip Markdown cleaning (plain text)
+#   readaloud --save OUT.wav FILE  # write a WAV instead of playing it
+#
+# Env overrides:
+#   PIPER_VENV   venv holding piper-tts   (default: ~/.venvs/piper)
+#   PIPER_VOICE  voice .onnx model        (default: ~/.local/share/piper/voices/en_US-lessac-medium.onnx)
+#   PIPER_RATE   length scale, >1 slower  (default: unset — voice default)
+#
+# Stop playback early with:  pkill -f readaloud   (or Ctrl-C if run in foreground)
+set -euo pipefail
+
+PIPER_VENV="${PIPER_VENV:-$HOME/.venvs/piper}"
+PIPER_VOICE="${PIPER_VOICE:-$HOME/.local/share/piper/voices/en_US-lessac-medium.onnx}"
+PY="$PIPER_VENV/bin/python"
+
+die() { echo "readaloud: $*" >&2; exit 1; }
+
+[[ -x "$PY" ]]        || die "piper venv not found at $PIPER_VENV — run './install.sh piper'"
+[[ -f "$PIPER_VOICE" ]] || die "voice model not found at $PIPER_VOICE — run './install.sh piper'"
+
+raw=0 save=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --raw)  raw=1; shift ;;
+    --save) save="${2:-}"; [[ -n "$save" ]] || die "--save needs a path"; shift 2 ;;
+    --) shift; break ;;
+    -*) [[ "$1" == "-" ]] && break; die "unknown flag: $1" ;;
+    *) break ;;
+  esac
+done
+
+src="${1:--}"   # default to stdin
+# Read the input (file or stdin) into a variable.
+if [[ "$src" == "-" ]]; then
+  input="$(cat)"
+else
+  [[ -f "$src" ]] || die "no such file: $src"
+  input="$(cat -- "$src")"
+fi
+
+# Clean Markdown → speakable plain text (unless --raw). Uses the venv python so
+# there's no dependency beyond what 'piper' already installs. The heredoc is
+# python's program (read from stdin via `-`), so the INPUT is handed over as a
+# temp-file argv rather than a pipe (a pipe would be overridden by the heredoc).
+if [[ "$raw" -eq 0 ]]; then
+  tmpin="$(mktemp)"
+  printf '%s' "$input" > "$tmpin"
+  text="$("$PY" - "$tmpin" <<'PYEOF'
+import sys, re
+out = []
+for ln in open(sys.argv[1], encoding='utf-8').read().splitlines():
+    if re.match(r'^\s*\|', ln):            # table rows
+        continue
+    if re.match(r'^\s*[-|=]{3,}\s*$', ln): # horizontal rules / table dividers
+        continue
+    ln = re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', ln)  # [text](url) -> text
+    ln = re.sub(r'`([^`]*)`', r'\1', ln)              # `code` -> code
+    ln = re.sub(r'[*_#>]', '', ln)                    # emphasis / heading / quote marks
+    ln = ln.replace('&', ' and ')
+    out.append(ln)
+text = '\n'.join(out)
+text = re.sub(r'\n{3,}', '\n\n', text)
+sys.stdout.write(text)
+PYEOF
+)"
+  rm -f "$tmpin"
+else
+  text="$input"
+fi
+
+[[ -n "${text//[[:space:]]/}" ]] || die "nothing to speak (empty after cleaning)"
+
+# Synthesize. Piper reads text on stdin and writes a WAV to -f.
+wav="${save:-$(mktemp --suffix=.wav)}"
+declare -a rate_args=()
+[[ -n "${PIPER_RATE:-}" ]] && rate_args=(--length-scale "$PIPER_RATE")
+printf '%s' "$text" | "$PY" -m piper -m "$PIPER_VOICE" "${rate_args[@]}" -f "$wav"
+
+# If saving, we're done; otherwise play, then clean up the temp file.
+if [[ -n "$save" ]]; then
+  echo "readaloud: wrote $wav"
+  exit 0
+fi
+
+player=""
+for p in paplay aplay ffplay; do command -v "$p" >/dev/null 2>&1 && { player="$p"; break; }; done
+[[ -n "$player" ]] || die "no audio player found (install alsa-utils, pulseaudio-utils, or ffmpeg)"
+
+case "$player" in
+  ffplay) "$player" -autoexit -nodisp -loglevel quiet "$wav" ;;
+  *)      "$player" "$wav" ;;
+esac
+rm -f "$wav"

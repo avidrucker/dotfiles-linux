@@ -1,0 +1,177 @@
+#!/usr/bin/env bash
+# npm2pnpm — move a git repo from npm (or yarn) to pnpm, one repo at a time.
+# Safe to re-run: steps that are already done are skipped, and each run ends
+# with a report of the npm/npx/yarn mentions that are still left to fix by hand.
+#
+# Usage:
+#   npm2pnpm [--apply] [--allow-dirty] <repo-dir>...
+#
+#   (no flag)      report only: shows what --apply would do, changes nothing
+#   --apply        convert lockfiles, set packageManager, reinstall with pnpm
+#   --allow-dirty  let --apply run on a repo with uncommitted changes
+#
+# What --apply does, for every directory holding a tracked package-lock.json,
+# npm-shrinkwrap.json or yarn.lock:
+#   1. `pnpm import` → pnpm-lock.yaml   (skipped if pnpm-lock.yaml exists)
+#   2. `git rm` the old lockfile(s)
+#   3. sets "packageManager": "pnpm@<installed version>" in that package.json
+#      (left alone if it already names pnpm)
+#   4. deletes node_modules and runs `pnpm install`
+# A root package.json with a "workspaces" field but no pnpm-workspace.yaml is
+# reported, not converted: pnpm needs that file and it's worth writing by hand.
+#
+# It never commits, pushes, or edits scripts, CI, Dockerfiles or docs; the
+# report lists those for you. Review with `git status` / `git diff` afterwards.
+
+set -euo pipefail
+
+APPLY=0
+ALLOW_DIRTY=0
+REPOS=()
+for arg in "$@"; do
+  case "$arg" in
+    --apply)       APPLY=1 ;;
+    --allow-dirty) ALLOW_DIRTY=1 ;;
+    -h|--help)     sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -*)            echo "npm2pnpm: unknown flag $arg" >&2; exit 2 ;;
+    *)             REPOS+=("$arg") ;;
+  esac
+done
+[[ ${#REPOS[@]} -gt 0 ]] || { echo "usage: npm2pnpm [--apply] [--allow-dirty] <repo-dir>..." >&2; exit 2; }
+
+# pnpm and node aren't always on PATH in a non-interactive shell.
+export PNPM_HOME="${PNPM_HOME:-$HOME/.local/share/pnpm}"
+case ":$PATH:" in *":$PNPM_HOME/bin:"*) ;; *) PATH="$PNPM_HOME/bin:$PATH" ;; esac
+command -v pnpm >/dev/null || { echo "npm2pnpm: pnpm not found (run ~/dotfiles/install.sh pnpm)" >&2; exit 1; }
+command -v node >/dev/null || { echo "npm2pnpm: node not found (run ~/dotfiles/install.sh pnpm node)" >&2; exit 1; }
+PNPM_VERSION="$(pnpm --version)"
+
+say()  { printf '  %s\n' "$*"; }
+act()  { if [[ $APPLY -eq 1 ]]; then printf '  + %s\n' "$*"; else printf '  would: %s\n' "$*"; fi; }
+
+# Regex for leftover mentions. Lockfiles are excluded from the search.
+REF_RE='\bnpm (ci|i|install|run|run-script|test|start|exec|publish|pack|link|uninstall|update|outdated|audit)\b|\bnpx\b|\byarn( |$)|cache: *npm|package-lock\.json|yarn\.lock'
+
+convert_repo() {
+  local repo="$1" failed=0
+  local root
+  root="$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null)" \
+    || { echo; echo "== $repo: not a git repo — skipped"; return 1; }
+  cd "$root"
+  echo
+  echo "== ${root/#$HOME/\~}  ($(git remote get-url origin 2>/dev/null || echo 'no origin'))"
+
+  if [[ $APPLY -eq 1 && $ALLOW_DIRTY -eq 0 && -n "$(git status --porcelain)" ]]; then
+    say "has uncommitted changes — commit/stash first, or pass --allow-dirty. Skipped."
+    return 1
+  fi
+
+  # Directories holding an npm/yarn lockfile tracked by git, plus those
+  # already holding a pnpm-lock.yaml (committed or not), so a re-run still
+  # checks packageManager and the install in folders converted earlier.
+  local lock dirs=()
+  while IFS= read -r lock; do
+    dirs+=("$(dirname "$lock")")
+  done < <(git ls-files --cached --others --exclude-standard \
+             | grep -E '(^|/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml)$' \
+             | grep -v node_modules)
+  mapfile -t dirs < <(printf '%s\n' "${dirs[@]}" | sed '/^$/d' | sort -u)
+
+  if [[ ${#dirs[@]} -eq 0 ]]; then
+    say "no lockfiles found — nothing to convert"
+  fi
+
+  local d
+  for d in "${dirs[@]}"; do
+    say "[$d]"
+    local pj="$root/$d/package.json"
+    [[ -f "$pj" ]] || { say "  no package.json next to the lockfile — skipped"; continue; }
+
+    if [[ "$d" == "." ]] && grep -q '"workspaces"' "$pj" && [[ ! -f pnpm-workspace.yaml ]]; then
+      say "  package.json has \"workspaces\" but there's no pnpm-workspace.yaml —"
+      say "  write one by hand (packages: [...]) and re-run. Skipped."
+      failed=1; continue
+    fi
+
+    if [[ -f "$root/$d/pnpm-lock.yaml" ]]; then
+      say "  pnpm-lock.yaml already present"
+    else
+      act "pnpm import  (in $d)"
+      if [[ $APPLY -eq 1 ]]; then
+        ( cd "$root/$d" && pnpm import ) || { say "  pnpm import failed — see output above"; failed=1; continue; }
+      fi
+    fi
+
+    local old
+    for old in package-lock.json npm-shrinkwrap.json yarn.lock; do
+      if git ls-files --error-unmatch "$d/$old" >/dev/null 2>&1; then
+        act "git rm $d/$old"
+        [[ $APPLY -eq 1 ]] && git rm -q "$d/$old"
+      fi
+    done
+
+    local pm
+    pm="$(node -e 'try{process.stdout.write(require(process.argv[1]).packageManager||"")}catch(e){}' "$pj")"
+    if [[ "$pm" == pnpm@* ]]; then
+      say "  packageManager already $pm"
+    else
+      act "set packageManager=pnpm@$PNPM_VERSION in $d/package.json${pm:+ (was $pm)}"
+      [[ $APPLY -eq 1 ]] && ( cd "$root/$d" && pnpm pkg set "packageManager=pnpm@$PNPM_VERSION" )
+    fi
+
+    # node_modules/.pnpm only exists when pnpm did the install; anything else
+    # (missing, or npm-built) gets a clean reinstall.
+    if [[ -d "$root/$d/node_modules/.pnpm" ]]; then
+      say "  node_modules already installed by pnpm"
+    else
+      act "rm -rf $d/node_modules && pnpm install  (in $d)"
+      if [[ $APPLY -eq 1 ]]; then
+        rm -rf "$root/$d/node_modules"
+        local log
+        log="$(mktemp)"
+        if ! ( cd "$root/$d" && pnpm install ) 2>&1 | tee "$log"; then
+          if grep -q 'ERR_PNPM_IGNORED_BUILDS' "$log"; then
+            # Packages are installed; pnpm only held back install scripts.
+            say "  !! pnpm held back dependency build scripts (listed above)."
+            say "     Decide which to allow:  cd ${root/#$HOME/\~}/$d && pnpm approve-builds"
+          else
+            say "  pnpm install failed — see output above"
+          fi
+          failed=1
+        fi
+        rm -f "$log"
+      fi
+    fi
+  done
+
+  echo
+  say "npm/yarn mentions left to fix by hand (scripts, CI, Dockerfiles, docs):"
+  local refs
+  refs="$(git grep -nIE "$REF_RE" -- ':!*package-lock.json' ':!*yarn.lock' ':!*pnpm-lock.yaml' ':!*npm-shrinkwrap.json' 2>/dev/null || true)"
+  if [[ -z "$refs" ]]; then
+    say "  none"
+  else
+    # Files that break builds or deploys first, then everything else.
+    local key rest
+    key="$(grep -E '^(\.github/|\.gitlab-ci|[^:]*Dockerfile|[^:]*Makefile|[^:]*\.sh:|[^:]*package\.json:|[^:]*\.(ya?ml|edn|toml):)' <<<"$refs" || true)"
+    rest="$(grep -vE '^(\.github/|\.gitlab-ci|[^:]*Dockerfile|[^:]*Makefile|[^:]*\.sh:|[^:]*package\.json:|[^:]*\.(ya?ml|edn|toml):)' <<<"$refs" || true)"
+    if [[ -n "$key" ]]; then
+      say "  -- CI / build / scripts:"
+      cut -c1-200 <<<"$key" | sed 's/^/       /'
+    fi
+    if [[ -n "$rest" ]]; then
+      local n
+      n="$(wc -l <<<"$rest")"
+      say "  -- other files ($n lines, by file):"
+      cut -d: -f1 <<<"$rest" | sort | uniq -c | sort -rn | sed 's/^/     /'
+    fi
+  fi
+  return $failed
+}
+
+status=0
+for r in "${REPOS[@]}"; do
+  ( convert_repo "$r" ) || status=1
+done
+[[ $APPLY -eq 1 ]] || { echo; echo "(report only — re-run with --apply to make changes)"; }
+exit $status

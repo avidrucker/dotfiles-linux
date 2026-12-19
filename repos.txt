@@ -1,0 +1,31 @@
+# repos.txt — bulk-clone manifest, consumed by `./install.sh repos`.
+#
+# Format:  <owner/repo>  <path relative to $HOME>
+# Lines starting with # and blank lines are ignored.
+# Idempotent: existing .git dirs are skipped.
+# Edit freely — order/grouping is cosmetic.
+
+# AI / Claude Code skills
+avidrucker/warmed-skills                  Documents/Study/AI/warmed-skills
+avidrucker/yegor-pm-skills                Documents/Study/AI/yegor-pm-skills
+
+# Clojure
+avidrucker/learn-cljc-macros              Documents/Study/Clojure/learn-cljc-macros
+avidrucker/video-series                   Documents/Study/Clojure/video-series
+
+# ClojureScript
+avidrucker/halstead-complexity-extension  Documents/Study/ClojureScript/halstead-complexity-extension
+avidrucker/avatar-maker                   Documents/Study/ClojureScript/avatar-maker
+
+# Fulcro
+avidrucker/fulcro-solo-learn              Documents/Study/Fulcro/fulcro-solo-learn
+
+# JavaScript
+avidrucker/lccjs                          Documents/Study/JavaScript/lccjs
+avidrucker/dndevs-remake                  Documents/Study/JavaScript/dndevs-remake
+avidrucker/portfolio-website              Documents/Study/JavaScript/portfolio-website
+
+# ReactJS
+avidrucker/anki-card-test-1               Documents/Study/ReactJS/anki-card-test-1
+avidrucker/pwa-autofocus-app              Documents/Study/ReactJS/pwa-autofocus-app
+avidrucker/ship-log-map                   Documents/Study/ReactJS/ship-log-map

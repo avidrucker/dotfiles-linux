@@ -1,0 +1,41 @@
+[user]
+	name = Avi Drucker
+	email = 6962664+avidrucker@users.noreply.github.com
+
+# Optional private add-on (git skips it when the file is missing).
+[include]
+	path = ~/.gitconfig.private
+
+[init]
+	defaultBranch = main
+
+[pull]
+	ff = only
+
+[push]
+	default = simple
+	autoSetupRemote = true
+
+[fetch]
+	prune = true
+
+[rebase]
+	autoStash = true
+
+[diff]
+	colorMoved = default
+
+[color]
+	ui = auto
+
+# No [core] editor here on purpose: git falls back to $VISUAL/$EDITOR, which
+# bash/.bashrc.local sets to nvim. Keeping these in sync avoids commit messages
+# opening in a different editor than the shell's.
+
+[alias]
+	st = status -sb
+	co = checkout
+	br = branch
+	lg = log --oneline --graph --decorate --all -20
+	last = log -1 HEAD --stat
+	unstage = reset HEAD --

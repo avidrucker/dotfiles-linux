@@ -1,0 +1,36 @@
+# datascience-requirements.txt — SSOT package list for the shared
+# data-science workbench venv at ~/.venvs/datasci.
+#
+# Installed by `./install.sh datascience`. Edit THIS file (tracked in
+# dotfiles) to add/remove tooling, then re-run the section to apply — the
+# venv is reconciled to match this list. Do NOT pip-install into the venv
+# by hand; this file is the single source of truth.
+#
+# Rationale for a SHARED venv (vs the per-project venvs the `python`
+# section recommends): jupyter/pandas/numpy are a heavy, slow-moving
+# "workbench" used for ad-hoc analysis across many throwaway projects.
+# One shared venv avoids re-downloading ~300MB per notebook scratch dir.
+# Project code with real dependency contracts should still use its own
+# project-local venv + requirements.txt.
+#
+# Version policy mirrors the dotfiles default ("most up-to-date, stable"):
+# unpinned so a re-run upgrades in place. Pin a floor (pkg>=X) only if you
+# hit a regression.
+
+# --- notebooks / interactive ---
+jupyterlab
+notebook
+ipython
+ipykernel
+
+# --- core numerics / dataframes ---
+numpy
+pandas
+scipy
+
+# --- plotting ---
+matplotlib
+seaborn
+
+# --- convenience ---
+tabulate

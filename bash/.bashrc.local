@@ -1,0 +1,162 @@
+# ~/.bashrc.local — sourced from ~/.bashrc (see "dotfiles bashrc.local" block).
+# Edit the real file at ~/dotfiles/bash/.bashrc.local; this path is a symlink.
+
+# --- PATH ------------------------------------------------------------------
+# Add ~/.local/bin (bat, fd, babashka, pipx-installed tools)
+case ":$PATH:" in
+  *":$HOME/.local/bin:"*) ;;
+  *) export PATH="$HOME/.local/bin:$PATH" ;;
+esac
+
+# --- Ruby user gems (Yegor's pdd CLI, future --user-install gems) ----------
+# Gem.user_dir is the canonical per-user gem root; on Ubuntu 24.04 with
+# ruby-full this is ~/.local/share/gem/ruby/X.Y. Querying it via ruby avoids
+# hardcoding the Ruby minor version. ~30ms one-time cost per shell.
+if command -v ruby >/dev/null 2>&1; then
+  _gem_bin="$(ruby -e 'print Gem.user_dir' 2>/dev/null)/bin"
+  if [ -n "$_gem_bin" ] && [ "$_gem_bin" != "/bin" ]; then
+    case ":$PATH:" in
+      *":$_gem_bin:"*) ;;
+      *) export PATH="$_gem_bin:$PATH" ;;
+    esac
+  fi
+  unset _gem_bin
+fi
+
+# --- SDKMAN (Java, Clojure, Leiningen) -------------------------------------
+export SDKMAN_DIR="$HOME/.sdkman"
+[ -s "$SDKMAN_DIR/bin/sdkman-init.sh" ] && . "$SDKMAN_DIR/bin/sdkman-init.sh"
+
+# --- pnpm ------------------------------------------------------------------
+# Installed with PNPM_NO_MODIFY_PATH=1 (see install.sh 'pnpm' section), so
+# PATH wiring lives here instead of an appended block in ~/.bashrc.
+# $PNPM_HOME/bin also holds `node`, which pnpm installs (install.sh 'node'
+# section); there is no nvm.
+export PNPM_HOME="$HOME/.local/share/pnpm"
+case ":$PATH:" in
+  *":$PNPM_HOME/bin:"*) ;;
+  *) export PATH="$PNPM_HOME/bin:$PATH" ;;
+esac
+
+# --- mise (per-project tool versions) --------------------------------------
+# After pnpm, so inside a project with a mise.toml its pinned
+# versions come first on PATH. Outside such a project, nothing changes.
+command -v mise >/dev/null 2>&1 && eval "$(mise activate bash)"
+
+# --- Rust (rustup / cargo) -------------------------------------------------
+# rustup is installed with --no-modify-path (see install.sh 'rust' section), so
+# it does NOT touch ~/.bashrc/~/.profile. This is the one canonical PATH wire:
+# ~/.cargo/env prepends ~/.cargo/bin (cargo, rustc, rustup, clippy, rustfmt).
+[ -s "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
+
+# PM 3.6 datamine convention (brawllib_rs; see pycats#614). The .pac files are
+# copyrighted and USER-SUPPLIED — never auto-downloaded. These just point the
+# run recipe at a known dir so paths aren't hardcoded; override per-machine.
+export PM_BRAWL_DUMP="${PM_BRAWL_DUMP:-$HOME/Documents/Study/Rust/pm-data/brawl-dump}"
+export PM_MOD_DIR="${PM_MOD_DIR:-$HOME/Documents/Study/Rust/pm-data/pm36-sd}"
+
+# --- fzf (Ctrl-R history search, Ctrl-T file picker, Alt-C cd) -------------
+if command -v fzf >/dev/null 2>&1; then
+  # Ubuntu/Mint ship these via apt:
+  [ -f /usr/share/doc/fzf/examples/key-bindings.bash ] && . /usr/share/doc/fzf/examples/key-bindings.bash
+  [ -f /usr/share/doc/fzf/examples/completion.bash ]   && . /usr/share/doc/fzf/examples/completion.bash
+  export FZF_DEFAULT_COMMAND='fd --type f --hidden --follow --exclude .git'
+  export FZF_CTRL_T_COMMAND="$FZF_DEFAULT_COMMAND"
+fi
+
+# --- direnv ----------------------------------------------------------------
+command -v direnv >/dev/null 2>&1 && eval "$(direnv hook bash)"
+
+# --- starship prompt -------------------------------------------------------
+command -v starship >/dev/null 2>&1 && eval "$(starship init bash)"
+
+# --- zoxide (smart cd: `z foo` jumps to most-used dir matching foo) --------
+command -v zoxide >/dev/null 2>&1 && eval "$(zoxide init bash)"
+
+# --- aliases ---------------------------------------------------------------
+[ -f "$HOME/dotfiles/bash/aliases.sh" ] && . "$HOME/dotfiles/bash/aliases.sh"
+
+# --- bash-preexec + modern-CLI nudges --------------------------------------
+# Vendored bash-preexec (from rcaloras/bash-preexec); modern-tips.sh hooks
+# into it to suggest rg/fd/zoxide/dust/etc. when you use legacy commands.
+# Only loaded in interactive shells. See `modern-tips list` for the table.
+if [[ $- == *i* ]]; then
+  [ -f "$HOME/dotfiles/bash/preexec.sh" ]     && . "$HOME/dotfiles/bash/preexec.sh"
+  [ -f "$HOME/dotfiles/bash/modern-tips.sh" ] && . "$HOME/dotfiles/bash/modern-tips.sh"
+fi
+
+# --- editor ----------------------------------------------------------------
+export EDITOR="nvim"
+export VISUAL="nvim"
+
+# --- claude code rendering / mouse -----------------------------------------
+# Keep the flicker-free fullscreen renderer, but disable Claude Code's mouse
+# capture so clicks can't accidentally fire menu/option selections. The
+# terminal then handles selection natively (highlight+copy with no Shift) and
+# scrolling falls back to the terminal scrollback (wheel/scrollbar) plus
+# keyboard (PgUp/PgDn, Ctrl+Home/Ctrl+End). Takes effect on a fresh `claude`.
+export CLAUDE_CODE_NO_FLICKER=1
+export CLAUDE_CODE_DISABLE_MOUSE=1
+
+# Keep Claude Code off the alternate screen (moved here from ~/.bashrc, where it
+# was added 2026-06-26). On the alternate screen, GNOME Terminal turns the wheel
+# into arrow keys, and inside tmux there is no scrollback to scroll. Set inside
+# tmux too: Avi asked for this 2026-12-19, after an earlier change that day
+# removed it inside tmux and the touchpad and Shift+PageUp stopped scrolling.
+export CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1
+
+# --- claude session wrappers -----------------------------------------------
+# Set the terminal tab title AND name (or resume) the Claude session.
+# Usage: claude-session auth-refactor      # fresh session
+#        claude-resume  auth-refactor      # resume named session
+claude-session() {
+  local name="${1:?session name required}"
+  printf '\033]0;Claude: %s\007' "$name"
+  command claude -n "$name"
+}
+claude-resume() {
+  local name="${1:?session name required}"
+  printf '\033]0;Claude: %s\007' "$name"
+  command claude --resume "$name"
+}
+
+# Print `claude --resume '<name>'` after a named Claude Code session exits
+# (bash port of a zsh wrapper, 2026-12-19).
+[ -f "$HOME/dotfiles/bash/claude-resume-name.bash" ] && . "$HOME/dotfiles/bash/claude-resume-name.bash"
+
+# Run Claude with a separate config dir → separate login (personal account).
+alias personal-claude='CLAUDE_CONFIG_DIR=~/.claude-personal claude'
+
+# --- LCC toolchains --------------------------------------------------------
+# Two parallel LCC stacks, each guarded on the relevant repo being cloned so
+# fresh machines without these directories won't noise up shell startup.
+#
+#   lcc       — original cuh63 LCC compiler/assembler/linker (Linux binary,
+#               canonical reference used as the oracle for lccjs parity tests)
+#   lccjs     — Avi's JS reimplementation of the LCC assembler + interpreter
+#   lccplusjs — LCC+ driver (extended ISA: clear/sleep/nbain/rand/...)
+#   hex       — hex viewer utility from lccjs
+#   picture   — picture utility from lccjs
+#
+# Replaces running `bash alias.sh` inside the lccjs repo so the aliases stay
+# tracked here in dotfiles instead of as orphaned lines in ~/.bashrc.
+
+_cuh63_lcc="$HOME/Documents/Study/Assembly/cuh63/lcc"
+if [ -x "$_cuh63_lcc" ]; then
+  alias lcc="$_cuh63_lcc"
+fi
+unset _cuh63_lcc
+
+_lccjs_dir="$HOME/Documents/Study/JavaScript/lccjs"
+if [ -d "$_lccjs_dir/src" ]; then
+  alias lccjs="node $_lccjs_dir/src/cli/lcc.js"
+  alias lccplusjs="node $_lccjs_dir/src/plus/lccplus.js"
+  alias hex="node $_lccjs_dir/src/utils/hexDisplay.js"
+  alias picture="node $_lccjs_dir/src/utils/picture.js"
+fi
+unset _lccjs_dir
+
+# --- private add-on ---------------------------------------------------------
+# Optional: a private dotfiles repo can link ~/.bashrc.private. Nothing happens
+# when it is missing.
+[ -f "$HOME/.bashrc.private" ] && . "$HOME/.bashrc.private"

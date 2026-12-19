@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Pre-commit guard for this public repo: block private content.
+# Turned on by install.sh (git section): git config core.hooksPath githooks
+#
+# Blocks a commit that:
+#   - adds a file named CLAUDE.md or *-CLAUDE.md, or a claude/settings.json
+#   - adds a line matching a pattern in ~/.config/dotfiles/private-patterns.txt
+#     (one extended regex per line, # for comments; the file lives outside
+#     this repo, so the patterns themselves stay private)
+# Bypass once, on purpose only: git commit --no-verify
+set -euo pipefail
+
+fail=0
+while IFS= read -r f; do
+  case "$f" in
+    CLAUDE.md|*/CLAUDE.md|*-CLAUDE.md|claude/settings.json|*/claude/settings.json)
+      echo "pre-commit: $f is private Claude config; keep it in the private repo" >&2
+      fail=1 ;;
+  esac
+done < <(git diff --cached --name-only --diff-filter=AR)
+
+patterns="$HOME/.config/dotfiles/private-patterns.txt"
+if [[ -f "$patterns" ]]; then
+  pats="$(grep -vE '^\s*(#|$)' "$patterns" || true)"
+  if [[ -n "$pats" ]]; then
+    hits="$(git diff --cached -U0 --no-color | grep -E '^\+[^+]' | grep -i -E -f <(printf '%s\n' "$pats") || true)"
+    if [[ -n "$hits" ]]; then
+      echo "pre-commit: added lines match a private pattern ($patterns):" >&2
+      printf '%s\n' "$hits" | cut -c1-160 >&2
+      fail=1
+    fi
+  fi
+fi
+
+exit $fail

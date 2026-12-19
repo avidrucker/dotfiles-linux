@@ -1,0 +1,52 @@
+# ~/.config/starship.toml — symlinked from ~/dotfiles/config/starship.toml
+# See https://starship.rs/config/ for all options.
+
+# Two-line prompt: context on top, $ on the bottom.
+format = """
+$directory\
+$git_branch\
+$git_status\
+$java\
+$nodejs\
+$python\
+$cmd_duration\
+$line_break\
+$character"""
+
+add_newline = true
+
+[character]
+success_symbol = "[➜](bold green)"
+error_symbol   = "[✗](bold red)"
+
+[directory]
+truncation_length = 4
+truncate_to_repo  = true
+style             = "bold cyan"
+
+[git_branch]
+symbol = " "
+style  = "bold purple"
+
+[git_status]
+style = "bold yellow"
+
+[java]
+symbol = " "
+style  = "bold red"
+format = "[$symbol($version )]($style)"
+
+[nodejs]
+symbol = " "
+style  = "bold green"
+format = "[$symbol($version )]($style)"
+
+[python]
+symbol = " "
+style  = "bold yellow"
+format = "[$symbol($version )]($style)"
+
+[cmd_duration]
+min_time = 2000
+style    = "yellow"
+format   = "took [$duration]($style) "

@@ -1,0 +1,27 @@
+# ~/dotfiles/bash/inputrc — symlinked to ~/.inputrc by install.sh
+# Readline config. Affects bash Tab completion and every other readline-aware
+# REPL on the system (psql, python, node, sqlite3, ...).
+
+# Pick up the system defaults first, then override.
+$include /etc/inputrc
+
+# Case-insensitive Tab completion. `cd doc<Tab>` matches Documents/.
+set completion-ignore-case on
+
+# Treat - and _ as equivalent during completion. `my-var<Tab>` matches my_var.
+set completion-map-case on
+
+# First Tab shows the list instead of just beeping when ambiguous.
+set show-all-if-ambiguous on
+
+# Same, but also when the prefix is already a complete match.
+set show-all-if-unmodified on
+
+# Append / to completed directory names so you can keep tabbing.
+set mark-symlinked-directories on
+
+# Colorize the completion list (uses LS_COLORS).
+set colored-stats on
+
+# Highlight the matched prefix in the completion list.
+set colored-completion-prefix on

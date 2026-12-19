@@ -7,9 +7,8 @@ Bootstrap a fresh Linux Mint / Ubuntu dev machine in one command.
 ```bash
 sudo apt-get update && sudo apt-get install -y git curl gh
 gh auth login                                            # interactive, one-time
-gh repo clone avidrucker/linux-mint-setup ~/dotfiles
+git clone https://github.com/avidrucker/dotfiles-linux ~/dotfiles
 cd ~/dotfiles && ./install.sh
-./install.sh claude                                      # opt-in: Claude Code prefs
 ./install.sh repos                                       # opt-in: bulk-clone repos.txt
 ```
 
@@ -17,8 +16,8 @@ Then open a new terminal (or `source ~/.bashrc`) and set your terminal
 font to a Nerd Font — either **FiraCode Nerd Font** or **JetBrainsMono Nerd Font**
 (both are installed by the `fonts` section).
 
-`gh auth login` is needed because this repo is private. If you make it
-public, you can drop `gh` and just `git clone https://github.com/avidrucker/linux-mint-setup ~/dotfiles`.
+`gh auth login` is needed for the `repos` section and for pushing; cloning
+this public repo needs no login.
 
 ## What it installs
 

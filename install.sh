@@ -1009,7 +1009,7 @@ install_repos() {
 # ~/Documents/claude-config, symlink each skill into ~/.claude/skills/ via
 # the repo's own install.sh; clone avidrucker/yegor-pm-skills (its own
 # independently-versioned upstream) and symlink its skills/* in too; then
-# install Matt Pocock's 16 skills via pnpm dlx.
+# install a named set of Matt Pocock's skills via pnpm dlx.
 #
 # ~/.claude/skills/ is an assembly point of symlinks from THREE source roots —
 # claude-config, yegor-pm-skills, and Pocock's ~/.agents/skills. Each skill
@@ -1021,10 +1021,8 @@ install_repos() {
 #     tree is dirty).
 #   - claude-config's installer skips items that are already symlinks to it.
 #   - yegor-pm-skills symlinks are re-pointed with 'ln -snf' (no-op if current).
-#   - Pocock's installer is sentinel-guarded on ~/.claude/skills/tdd: if the
-#     'tdd' skill resolves to a real SKILL.md (directly or via the symlink
-#     the current installer creates into ~/.agents/skills/tdd), the pnpm dlx step
-#     is skipped on subsequent runs.
+#   - Pocock's step fetches only the skills in its named list that have no
+#     SKILL.md under ~/.claude/skills/; when all are present it does nothing.
 #
 # Requires: gh authenticated (private repo) + node and pnpm available (for pnpm dlx).
 # Both are surfaced as warnings if missing; the section continues with
@@ -1032,20 +1030,19 @@ install_repos() {
 #
 # Usage / re-running Pocock's skills:
 #
-#   # Normal pass — Pocock step skipped if 'tdd' SKILL.md is present.
+#   # Normal pass — installs any missing skills from the named list.
 #   ./install.sh claude-skills
 #
-#   # Force Pocock's installer to re-fetch (e.g. you want the latest set):
+#   # Also update the installed ones to upstream's latest:
 #   REFRESH_POCOCK_SKILLS=1 ./install.sh claude-skills
 #
-#   # Nuke-and-pave option (rarely needed):
-#   rm -rf ~/.agents/skills && ./install.sh claude-skills
+# To add or drop one of Pocock's skills, edit the pocock_skills list in Step 3.
+# Dropping a name stops future installs but doesn't unlink it; add it to the
+# exclude list (below) for that.
 #
-# Why an env-var override instead of auto-update? Pocock's 'skills' CLI does
-# not drop a version manifest we can diff against, so there's no cheap "is
-# there a newer version?" check — every refresh is a full pnpm dlx fetch. Keeping
-# it opt-in means routine `./install.sh` runs don't hit the network for a
-# package that almost never changes.
+# Why an env-var override instead of auto-update? Updating is a network fetch
+# of the skills CLI and the repo. Keeping it opt-in means routine
+# `./install.sh` runs don't hit the network.
 #
 # Exclusions: after linking, any skill named in the exclude file (default
 # ~/dotfiles-personal/claude/skills-exclude.txt, override with
@@ -1137,26 +1134,45 @@ install_claude_skills() {
     log "claude-skills: symlinked yegor-pm-skills/* into ~/.claude/skills/"
   fi
 
-  # Step 3: Matt Pocock's 16 skills — one-time install via pnpm dlx, sentinel-
-  # guarded so re-runs of the whole dotfiles pass stay fast. The current
-  # installer puts the real payload at ~/.agents/skills/tdd and symlinks
-  # ~/.claude/skills/tdd to it, so we follow symlinks (-d) and confirm via
-  # SKILL.md rather than checking !-L. Set REFRESH_POCOCK_SKILLS=1 to bypass.
-  local pocock_sentinel="$HOME/.claude/skills/tdd"
-  if [[ "${REFRESH_POCOCK_SKILLS:-0}" != "1" \
-        && -d "$pocock_sentinel" && -f "$pocock_sentinel/SKILL.md" ]]; then
-    log "claude-skills: Matt Pocock's skills already installed (sentinel: $pocock_sentinel/SKILL.md) — skipping (set REFRESH_POCOCK_SKILLS=1 to force)"
-    _prune_excluded_skills "$HOME/.claude/skills" claude-skills
-    return 0
-  fi
+  # Step 3: Matt Pocock's skills — the named set below, installed via pnpm dlx
+  # into ~/.agents/skills/ with symlinks from ~/.claude/skills/. Only skills
+  # missing a SKILL.md are fetched, so re-runs stay offline once all are in.
+  # Avi (Avital) chose this set on 2026-12-19: the 21 current skills kept from
+  # the earlier install, plus 8 added (the 7 in Pocock's official Claude
+  # plugin, and perfect-docs). REFRESH_POCOCK_SKILLS=1 also updates the
+  # installed ones to upstream's latest.
+  local pocock_skills=(
+    ask-matt claude-handoff code-review codebase-design diagnosing-bugs
+    domain-modeling grill-me grill-with-docs grilling handoff implement
+    improve-codebase-architecture prototype research setup-matt-pocock-skills
+    tdd teach to-spec to-tickets triage wayfinder
+    implement-spec pr retro wizard to-questionnaire wait-what
+    writing-for-agents perfect-docs
+  )
+  local s missing=()
+  for s in "${pocock_skills[@]}"; do
+    [[ -f "$HOME/.claude/skills/$s/SKILL.md" ]] || missing+=("$s")
+  done
 
-  _pnpm_env
-  if have pnpm && have node; then
-    log "claude-skills: installing Matt Pocock's skills via 'pnpm dlx skills@latest add mattpocock/skills'"
-    pnpm dlx skills@latest add mattpocock/skills \
-      || log "claude-skills: Pocock installer reported non-zero exit (re-run 'claude-skills' to retry)"
+  if [[ ${#missing[@]} -eq 0 && "${REFRESH_POCOCK_SKILLS:-0}" != "1" ]]; then
+    log "claude-skills: all ${#pocock_skills[@]} of Matt Pocock's skills present — skipping (set REFRESH_POCOCK_SKILLS=1 to update them)"
   else
-    log "claude-skills: pnpm or node not on PATH — Pocock's skills skipped (run './install.sh node pnpm', then re-run 'claude-skills')"
+    _pnpm_env
+    if have pnpm && have node; then
+      if [[ ${#missing[@]} -gt 0 ]]; then
+        log "claude-skills: installing ${#missing[@]} of Matt Pocock's skills: ${missing[*]}"
+        pnpm dlx skills@latest add mattpocock/skills -g -y -a claude-code \
+            --symlink --no-telemetry -s "${missing[@]}" \
+          || log "claude-skills: Pocock installer reported non-zero exit (re-run 'claude-skills' to retry)"
+      fi
+      if [[ "${REFRESH_POCOCK_SKILLS:-0}" == "1" ]]; then
+        log "claude-skills: updating Matt Pocock's installed skills to upstream's latest"
+        pnpm dlx skills@latest update -g -y --source mattpocock/skills --no-telemetry \
+          || log "claude-skills: Pocock update reported non-zero exit"
+      fi
+    else
+      log "claude-skills: pnpm or node not on PATH — Pocock's skills skipped (run './install.sh node pnpm', then re-run 'claude-skills')"
+    fi
   fi
   _prune_excluded_skills "$HOME/.claude/skills" claude-skills
 }

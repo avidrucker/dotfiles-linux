@@ -1978,7 +1978,8 @@ install_thinkpad() {
 # bottom (htop+, .deb from GitHub), dust (better `du`, .deb from GitHub),
 # broot (tree navigator, multi-arch zip from GitHub), glow + gum (markdown +
 # TUI primitives, Charm apt repo), yt-dlp (YouTube + 1000 other sites,
-# zipapp from GitHub releases).
+# zipapp from GitHub releases), asciinema (terminal session recorder,
+# binary from GitHub releases).
 # Shell init for zoxide lives in bash/.bashrc.local.
 # delta is NOT auto-wired into ~/.gitconfig — see guide.md for the config block.
 #
@@ -2022,6 +2023,13 @@ install_cli_tools() {
        x86_64-unknown-linux-gnu/broot; then
     log "cli-tools: run 'broot --install' once to set up the 'br' shell shim."
   fi
+
+  # asciinema — records terminal sessions (including tmux panes) to .cast
+  # files. Upstream 3.x is a single Rust binary; noble's apt has the older
+  # Python 2.4. Avi (Avital) asked for it 2026-12-19 so Claude Code sessions
+  # can record their work.
+  gh_release_install asciinema asciinema/asciinema \
+    '^asciinema-x86_64-unknown-linux-gnu$' binary
 
   # yt-dlp — upstream zipapp from github.com/yt-dlp/yt-dlp releases.
   # The apt build is too stale for current YouTube; auto-remove it so it

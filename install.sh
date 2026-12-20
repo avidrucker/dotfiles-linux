@@ -1046,7 +1046,32 @@ install_repos() {
 # there a newer version?" check — every refresh is a full pnpm dlx fetch. Keeping
 # it opt-in means routine `./install.sh` runs don't hit the network for a
 # package that almost never changes.
+#
+# Exclusions: after linking, any skill named in the exclude file (default
+# ~/dotfiles-personal/claude/skills-exclude.txt, override with
+# CLAUDE_SKILLS_EXCLUDE=<path>) has its symlink removed, so it stops loading
+# in Claude. One name per line; '#' comments and blank lines are ignored. Only
+# symlinks are removed; the skill's files stay in their source repo. No file
+# means no exclusions.
 # --------------------------------------------------------------------------- #
+_prune_excluded_skills() {  # _prune_excluded_skills <skills dir> <log label>
+  local dir="$1" label="$2"
+  local list="${CLAUDE_SKILLS_EXCLUDE:-$HOME/dotfiles-personal/claude/skills-exclude.txt}"
+  [[ -f "$list" && -d "$dir" ]] || return 0
+  local name removed=0 skipped=0
+  while IFS= read -r name || [[ -n "$name" ]]; do
+    name="${name%%#*}"; name="${name//[[:space:]]/}"
+    [[ -n "$name" ]] || continue
+    if [[ -L "$dir/$name" ]]; then
+      rm "$dir/$name"; removed=$((removed+1))
+    elif [[ -e "$dir/$name" ]]; then
+      log "$label: $dir/$name is excluded but not a symlink — leaving it alone"
+      skipped=$((skipped+1))
+    fi
+  done < "$list"
+  log "$label: excluded skills unlinked=$removed not-a-symlink=$skipped (list: $list)"
+}
+
 install_claude_skills() {
   local repo_path="$HOME/Documents/claude-config"
 
@@ -1121,6 +1146,7 @@ install_claude_skills() {
   if [[ "${REFRESH_POCOCK_SKILLS:-0}" != "1" \
         && -d "$pocock_sentinel" && -f "$pocock_sentinel/SKILL.md" ]]; then
     log "claude-skills: Matt Pocock's skills already installed (sentinel: $pocock_sentinel/SKILL.md) — skipping (set REFRESH_POCOCK_SKILLS=1 to force)"
+    _prune_excluded_skills "$HOME/.claude/skills" claude-skills
     return 0
   fi
 
@@ -1132,6 +1158,7 @@ install_claude_skills() {
   else
     log "claude-skills: pnpm or node not on PATH — Pocock's skills skipped (run './install.sh node pnpm', then re-run 'claude-skills')"
   fi
+  _prune_excluded_skills "$HOME/.claude/skills" claude-skills
 }
 
 # --------------------------------------------------------------------------- #
@@ -1197,6 +1224,7 @@ install_claude_personal_skills() {
   done
 
   log "claude-personal-skills: created=$created already-linked=$already collisions=$collision (src: $src_dir → dst: $dst_dir)"
+  _prune_excluded_skills "$dst_dir" claude-personal-skills
 }
 
 # --------------------------------------------------------------------------- #

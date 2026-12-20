@@ -26,7 +26,7 @@ this public repo needs no login.
 - **Desktop apps (apt):** Dropbox, KeePassXC — both require manual login after install
 - **JVM stack:** Java 21 (Temurin) and Leiningen via SDKMAN; Clojure CLI via its official prefix installer (no sudo)
 - **Clojure scripting:** babashka (`bb`)
-- **pnpm and Node:** pnpm 12 (standalone, needs no Node), and Node LTS installed by pnpm (`pnpm runtime set node lts -g`) with no npm, npx or corepack
+- **pnpm and Node:** pnpm 12 (standalone, needs no Node), and Node LTS installed by pnpm (`pnpm runtime set node lts -g`) with no npm, npx or corepack; `npm`, `npx` and `corepack` in `~/.local/bin` are blockers that exit with an error
 - **Rust (`rust`):** the `cargo`/`rustc` toolchain via **rustup** (user-local, no sudo). Honors any project's `rust-toolchain.toml` channel pin automatically — provisioned to build/run [`rukai/brawllib_rs`](https://github.com/rukai/brawllib_rs) for Project M 3.6 datamining (channel 1.92). Re-running the section runs `rustup update` to keep the toolchain fresh. The `wasm32-unknown-unknown` target is left out (native examples don't need it; `rustup target add wasm32-unknown-unknown` if you want the visualiser). The PM `.pac` game data is **copyrighted and user-supplied** — never downloaded; the section only `mkdir`s `~/Documents/Study/Rust/pm-data/` and exports `PM_BRAWL_DUMP` / `PM_MOD_DIR`
 - **Python (`python`):** `python3-venv` + `python3-pip` + `pipx` — the venv/pip tooling Ubuntu/Mint splits out of the base `python3` package (without it `python3 -m venv` fails with "ensurepip is not available"). Per-project dev deps like pytest belong in a project venv, not the global env
 - **Shell:** starship prompt + Nerd Fonts (FiraCode + JetBrainsMono) + fzf keybindings + aliases

@@ -7,7 +7,7 @@
 #   ./install.sh apt          # run only the apt section
 #   ./install.sh sdkman node  # run multiple sections
 #
-# Sections: apt desktop sdkman clojure babashka pnpm node mise playwright mermaid python rust datascience piper hermes tailscale starship fonts symlinks git claude claude-skills claude-personal-skills codex codex-skills docker postgres repos pwsh dolphin
+# Sections: apt desktop sdkman clojure babashka pnpm node mise playwright mermaid python rust datascience piper tailscale starship fonts symlinks git claude claude-skills claude-personal-skills codex codex-skills docker postgres repos pwsh dolphin
 #
 # ---------------------------------------------------------------------------
 # Future improvements (TODO list — discussed but not yet implemented):
@@ -564,13 +564,27 @@ install_pnpm() {
 # $PNPM_HOME/bin. pnpm takes only the `node` binary from the official
 # nodejs.org archive, so no npm, npx or corepack is installed with it.
 # Projects pin their own Node with `devEngines.runtime` in package.json.
-# Replaces nvm, whose Node builds bundle npm.
+# Replaces nvm, whose Node builds bundle npm. Also links npm, npx and corepack
+# in ~/.local/bin to bin/blocked-node-tool (see _block_npm).
 #
 # Depends on the `pnpm` section (pnpm 12+, which runs without Node).
 # Re-running with REFRESH_NODE=1 moves to the newest LTS.
 # --------------------------------------------------------------------------- #
+# npm, npx and corepack on PATH as links to bin/blocked-node-tool, which exits
+# with an error naming pnpm. Something that looks for npm then fails loudly
+# instead of finding one. Runs even when node is already installed.
+_block_npm() {
+  mkdir -p "$HOME/.local/bin"
+  local t
+  for t in npm npx corepack; do
+    ln -sfn "$DOTFILES_DIR/bin/blocked-node-tool" "$HOME/.local/bin/$t"
+  done
+  log "node: npm, npx and corepack in ~/.local/bin point at bin/blocked-node-tool"
+}
+
 install_node() {
   _pnpm_env
+  _block_npm
   if ! have pnpm; then
     log "node: pnpm missing — run './install.sh pnpm' first"
     return 1
@@ -1419,7 +1433,7 @@ install_datascience() {
 # Data, not config, so it lives outside the repo; VOICE is overridable below.
 #
 # OPT-IN (not in DEFAULT_ORDER): the model download + onnxruntime dep are heavy
-# and not every machine wants TTS, like datascience/hermes. Depends on the
+# and not every machine wants TTS, like datascience. Depends on the
 # `python` section (python3-venv). Run explicitly:
 #   ./install.sh piper
 #   readaloud somefile.md              # speak it; PIPER_RATE=1.2 to slow down
@@ -1475,77 +1489,6 @@ install_piper() {
   fi
 
   log "piper: ready — 'readaloud FILE.md' to speak a file (PIPER_RATE=1.2 slows it)"
-}
-
-# --------------------------------------------------------------------------- #
-# hermes: Nous Research's Hermes Agent — an autonomous coding/agent CLI
-# (https://github.com/NousResearch/hermes-agent). The upstream installer
-# (hermes-agent.nousresearch.com/install.sh) does a lot for a non-root user:
-#   - fetches + manages its OWN uv at ~/.hermes/bin/uv (no system Python tooling
-#     needed here — it bootstraps everything itself)
-#   - git-clones the agent repo to ~/.hermes/hermes-agent (HERMES_HOME=~/.hermes)
-#   - builds a Python venv + installs deps, plus Node + Playwright/Chromium for
-#     the browser tools
-#   - links the `hermes` command into ~/.local/bin (already on PATH via
-#     bash/.bashrc.local)
-#   - by default then runs an INTERACTIVE setup wizard for API keys.
-#
-# We invoke it with --skip-setup so the section never blocks on the wizard;
-# configure keys afterward with `hermes setup` — the same deferred-manual-step
-# pattern the 'desktop' (Dropbox login) and 'git' (gh auth) sections use.
-#
-# OPT-IN: not in DEFAULT_ORDER — heavy (repo clone + Python venv + Node +
-# Chromium download) and not wanted on every machine, like docker-desktop /
-# datascience / claude-desktop. Run explicitly:
-#   ./install.sh hermes
-#   hermes setup                # configure API keys when you're ready
-#
-# Idempotent: skips when the `hermes` command already exists (checks the
-# install path directly, since ~/.local/bin may not be on this script's PATH).
-# The upstream installer is itself idempotent — re-running git-updates the
-# checkout — so REFRESH_HERMES=1 re-runs it to pull the latest upstream:
-#   REFRESH_HERMES=1 ./install.sh hermes
-#
-# Prereqs: curl + git (both from the 'apt' section).
-# --------------------------------------------------------------------------- #
-install_hermes() {
-  if ! have curl; then
-    log "hermes: curl missing — run './install.sh apt' first (skipping)"
-    return 0
-  fi
-  if ! have git; then
-    log "hermes: git missing — run './install.sh apt' first (skipping)"
-    return 0
-  fi
-
-  # Detect an existing install without relying on this script's PATH: the
-  # command lands in ~/.local/bin, which .bashrc.local adds for interactive
-  # shells but which may be absent in this non-interactive run.
-  if { have hermes || [[ -x "$HOME/.local/bin/hermes" ]]; } \
-       && [[ "${REFRESH_HERMES:-0}" != "1" ]]; then
-    log "hermes: already installed (~/.local/bin/hermes) — set REFRESH_HERMES=1 to update"
-    return 0
-  fi
-
-  log "hermes: running upstream installer (--skip-setup; configure later with 'hermes setup')"
-  local tmp
-  tmp="$(mktemp -d)"
-  if ! curl -fsSL https://hermes-agent.nousresearch.com/install.sh -o "$tmp/install.sh"; then
-    log "hermes: failed to download installer — skipping"
-    rm -rf "$tmp"
-    return 0
-  fi
-  # --skip-setup keeps the interactive API-key wizard out of the batch run.
-  bash "$tmp/install.sh" --skip-setup \
-    || log "hermes: installer reported non-zero exit (re-run './install.sh hermes')"
-  rm -rf "$tmp"
-
-  if have hermes || [[ -x "$HOME/.local/bin/hermes" ]]; then
-    log "hermes: installed → ~/.local/bin/hermes"
-    log "hermes: next — run 'hermes setup' to configure API keys (open a new shell if 'hermes' isn't found yet)"
-  else
-    log "hermes: installer finished but 'hermes' not found — check the output above"
-  fi
 }
 
 # --------------------------------------------------------------------------- #
@@ -3322,6 +3265,14 @@ verify_install() {
   # pnpm, and the Node it installs
   _v_file pnpm "$PNPM_HOME/bin/pnpm"
   _v_file node "$PNPM_HOME/bin/node"
+  local _t
+  for _t in npm npx corepack; do
+    if [[ "$(readlink "$HOME/.local/bin/$_t" 2>/dev/null)" == "$DOTFILES_DIR/bin/blocked-node-tool" ]]; then
+      _v_ok node "$_t is blocked (~/.local/bin/$_t)"
+    else
+      _v_bad node "$_t is not blocked — run './install.sh node'"
+    fi
+  done
   _v_bin mise mise
 
   # starship
@@ -3416,17 +3367,6 @@ verify_install() {
       _v_warn piper "no voice model — re-run ./install.sh piper"
     fi
     _v_bin piper readaloud
-  fi
-
-  # hermes (opt-in): Hermes Agent CLI. Only report if the install tree exists —
-  # absence isn't a failure for machines that never opted in. ~/.local/bin may
-  # not be on this script's PATH, so check the linked command directly.
-  if [[ -d "$HOME/.hermes/hermes-agent" || -x "$HOME/.local/bin/hermes" ]]; then
-    if have hermes || [[ -x "$HOME/.local/bin/hermes" ]]; then
-      _v_ok hermes "hermes command installed (~/.local/bin/hermes)"
-    else
-      _v_bad hermes "install tree at ~/.hermes present but 'hermes' command missing — re-run ./install.sh hermes"
-    fi
   fi
 
   # tailscale (opt-in): upstream apt repo + tailscaled service. Only report if
@@ -3666,7 +3606,6 @@ declare -A SECTIONS=(
   [python]=install_python
   [datascience]=install_datascience
   [piper]=install_piper
-  [hermes]=install_hermes
   [tailscale]=install_tailscale
   [repos]=install_repos
   [browsers]=install_browsers
@@ -3729,10 +3668,6 @@ declare -A SECTIONS=(
 #                      a ~61MB voice + the 'readaloud' command. Heavy download
 #                      and not every machine wants TTS, so it's opt-in.
 #                      Depends on 'python'. Run './install.sh piper'.
-#   - 'hermes'         Nous Research's Hermes Agent CLI. Heavy (repo clone +
-#                      Python venv + Node/Chromium) and runs an interactive
-#                      key-setup wizard, so it's opt-in. Run './install.sh
-#                      hermes' then 'hermes setup'.
 #   - 'tailscale'      Tailscale VPN mesh client (upstream apt repo). Joining a
 #                      tailnet is a deliberate per-machine choice, so it's
 #                      opt-in. Run './install.sh tailscale' then 'sudo

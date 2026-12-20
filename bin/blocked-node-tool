@@ -1,0 +1,5 @@
+#!/bin/sh
+# npm, npx and corepack link here (install.sh 'node' section): this machine uses pnpm only, and has no
+# npm. A program that looks for npm finds this script, which fails with a message instead of running npm.
+echo "$(basename "$0") is disabled on this machine: use pnpm (\`pnpm install\`, \`pnpm exec\`, \`pnpm dlx\`)." >&2
+exit 1

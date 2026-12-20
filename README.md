@@ -140,6 +140,12 @@ lines match a pattern in `~/.config/dotfiles/private-patterns.txt`, or that
 adds a `CLAUDE.md` or a Claude Code `settings.json`. The `git` section of
 `install.sh` turns it on with `git config core.hooksPath githooks`.
 
+**Pre-push guard:** `githooks/pre-push` checks exactly the commits being
+pushed: a `gitleaks` secret scan plus the same two checks as the pre-commit
+guard. It stops the push if any check finds something, or if `gitleaks` is
+not installed (`./install.sh code-quality` installs it). It also catches
+commits made with `git commit --no-verify`.
+
 `repos` is opt-in too. It reads [`repos.txt`](repos.txt) — one line per repo,
 `<owner/repo> <path relative to $HOME>` — and prompts you to clone **a**ll,
 **s**ome (per-repo y/N), or **n**one. Idempotent: already-cloned repos are

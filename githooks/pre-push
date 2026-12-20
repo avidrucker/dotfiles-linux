@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Pre-push guard for this public repo: scan exactly the commits being pushed.
+# Turned on by install.sh (git section): git config core.hooksPath githooks
+#
+# Stops the push when, in the commits being pushed:
+#   1. gitleaks finds a secret (API key, token, password, ...), or gitleaks
+#      is not installed (install it: ./install.sh code-quality);
+#   2. a file named CLAUDE.md or *-CLAUDE.md, or a claude/settings.json, is added;
+#   3. an added line matches a pattern in ~/.config/dotfiles/private-patterns.txt
+#      (one extended regex per line, # for comments; kept outside this repo).
+# This also catches commits made with `git commit --no-verify`, which skips
+# githooks/pre-commit.
+set -euo pipefail
+
+zero='0000000000000000000000000000000000000000'
+root="$(git rev-parse --show-toplevel)"
+patterns="$HOME/.config/dotfiles/private-patterns.txt"
+fail=0
+
+command -v gitleaks >/dev/null || {
+  echo "pre-push: gitleaks is not installed, so the secret scan can't run; push stopped." >&2
+  echo "pre-push: install it with ./install.sh code-quality" >&2
+  exit 1
+}
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [[ "$local_sha" == "$zero" ]] && continue          # deleting a remote branch
+  if [[ "$remote_sha" == "$zero" ]]; then
+    range=("$local_sha" --not --remotes)             # new branch: commits on no remote yet
+  else
+    range=("$remote_sha..$local_sha")
+  fi
+  [[ -n "$(git rev-list "${range[@]}")" ]] || continue
+  n="$(git rev-list --count "${range[@]}")"
+  echo "pre-push: checking $n commit(s) for $remote_ref" >&2
+
+  # 1. secrets
+  if ! gitleaks detect --source "$root" --log-opts "${range[*]}" --no-banner --redact >&2; then
+    echo "pre-push: gitleaks found a possible secret (above)" >&2
+    fail=1
+  fi
+
+  # 2. private Claude files
+  while IFS= read -r f; do
+    case "$f" in
+      CLAUDE.md|*/CLAUDE.md|*-CLAUDE.md|claude/settings.json|*/claude/settings.json)
+        echo "pre-push: $f is private Claude config" >&2; fail=1 ;;
+    esac
+  done < <(git log --format= --name-only --diff-filter=AR "${range[@]}" | sed '/^$/d' | sort -u)
+
+  # 3. private patterns
+  if [[ -f "$patterns" ]]; then
+    pats="$(grep -vE '^\s*(#|$)' "$patterns" || true)"
+    if [[ -n "$pats" ]]; then
+      hits="$(git log -p --format= --no-color "${range[@]}" | grep -E '^\+[^+]' \
+              | grep -i -E -f <(printf '%s\n' "$pats") || true)"
+      if [[ -n "$hits" ]]; then
+        echo "pre-push: added lines match a private pattern ($patterns):" >&2
+        printf '%s\n' "$hits" | cut -c1-160 >&2
+        fail=1
+      fi
+    fi
+  fi
+done
+
+[[ $fail -eq 0 ]] || echo "pre-push: push stopped. Fix the commits, then push again." >&2
+exit $fail

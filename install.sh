@@ -440,19 +440,48 @@ install_clojure() {
 
 # --------------------------------------------------------------------------- #
 # babashka
+#
+# Pinned to one version, with the sha256 of its static Linux tarball, so every
+# machine gets the same bb and a changed download fails the install. An
+# installed bb of any other version is replaced; the old binary is kept as
+# ~/.local/bin/bb.old. The installer script is fetched from the same tag.
+#
+# To bump: take the newest tag from https://github.com/babashka/babashka/releases,
+# set BB_VERSION, and set both sha256 values from that release's
+# babashka-<version>-linux-{amd64,aarch64}-static.tar.gz.sha256 assets, e.g.
+#   gh api repos/babashka/babashka/releases/tags/v<version> \
+#     --jq '.assets[] | select(.name|test("linux-(amd64|aarch64)-static.tar.gz$")) | "\(.name) \(.digest)"'
+# then re-run `./install.sh babashka`.
 # --------------------------------------------------------------------------- #
 install_babashka() {
-  if have bb; then
-    log "babashka: already installed ($(bb --version))"
+  local BB_VERSION="1.13.232"
+  local BB_SHA256_AMD64="37fac9e46e36c6675a91154f047c19d5924085c9f9b99c93f602db6c3671e571"
+  local BB_SHA256_AARCH64="c6437cadbb15e0648be829e620f878be839e7beebf3f90dafb48a01d48a50dfc"
+
+  if have bb && [[ "$(bb --version)" == "babashka v${BB_VERSION}" ]]; then
+    log "babashka: already at v${BB_VERSION}"
     return
   fi
-  log "babashka: installing to ~/.local/bin"
+
+  local checksum
+  case "$(uname -m)" in
+    x86_64)        checksum="$BB_SHA256_AMD64" ;;
+    aarch64|arm64) checksum="$BB_SHA256_AARCH64" ;;
+    *) log "babashka: no pinned checksum for $(uname -m); skipping"; return ;;
+  esac
+
+  if have bb; then
+    log "babashka: upgrading $(bb --version) to v${BB_VERSION} in ~/.local/bin"
+  else
+    log "babashka: installing v${BB_VERSION} to ~/.local/bin"
+  fi
   mkdir -p "$HOME/.local/bin"
   local tmp
   tmp="$(mktemp -d)"
-  curl -fsSL -o "$tmp/install" https://raw.githubusercontent.com/babashka/babashka/master/install
+  curl -fsSL -o "$tmp/install" "https://raw.githubusercontent.com/babashka/babashka/v${BB_VERSION}/install"
   chmod +x "$tmp/install"
-  "$tmp/install" --dir "$HOME/.local/bin" --static
+  "$tmp/install" --dir "$HOME/.local/bin" --static \
+    --version "$BB_VERSION" --checksum "$checksum"
   rm -rf "$tmp"
 }
 

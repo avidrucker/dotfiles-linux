@@ -315,6 +315,11 @@ install_apt() {
                           #   sshfs -o ro tydyn@<host>:~/proj ~/mnt/tydyn-proj
                           #   fusermount -u ~/mnt/tydyn-proj
 
+    # For Sova voice support (Sova builds its voice engine locally, with Vulkan)
+    cmake                 # build system
+    libvulkan-dev         # Vulkan headers + loader dev files
+    glslc                 # GLSL -> SPIR-V shader compiler
+
     # Note: du-dust, broot, bottom (`btm`) are not in noble's apt repos,
     # so cli-tools installs them from upstream GitHub .deb / zip releases.
     # Note: yt-dlp used to be installed here, but the apt build lags upstream

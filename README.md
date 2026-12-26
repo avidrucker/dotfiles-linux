@@ -31,6 +31,7 @@ this public repo needs no login.
 - **Python (`python`):** `python3-venv` + `python3-pip` + `pipx` — the venv/pip tooling Ubuntu/Mint splits out of the base `python3` package (without it `python3 -m venv` fails with "ensurepip is not available"). Per-project dev deps like pytest belong in a project venv, not the global env
 - **Shell:** starship prompt + Nerd Fonts (FiraCode + JetBrainsMono) + fzf keybindings + aliases
 - **Browser (`browsers`):** Google Chrome via Google's official apt repo
+- **Sova (`sova`):** [Sova](https://github.com/Naomarik/sova) via its own installer, which asks before it adds anything. Skipped when already installed; upgrade with `REFRESH_SOVA=1 ./install.sh sova`. The packages for its voice support (cmake, libvulkan-dev, glslc) come from the `apt` section
 - **Chat (`chat`):** Discord (.deb from official CDN) + Slack (flatpak via Flathub)
 - **Container runtime (`docker`):** Docker Engine + compose plugin via Docker's official apt repo; adds you to the `docker` group (log out / back in to take effect)
 - **Container GUI (`docker-desktop`, opt-in):** Docker Inc.'s GUI app, .deb from desktop.docker.com. Heavy (runs a VM); engine + CLI is enough for most workflows — only run this when you specifically want the GUI

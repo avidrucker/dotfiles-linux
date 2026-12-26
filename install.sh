@@ -7,7 +7,7 @@
 #   ./install.sh apt          # run only the apt section
 #   ./install.sh sdkman node  # run multiple sections
 #
-# Sections: apt desktop sdkman clojure babashka pnpm node mise playwright mermaid python rust datascience piper tailscale starship fonts symlinks git claude claude-skills claude-personal-skills codex codex-skills docker postgres repos pwsh dolphin
+# Sections: apt desktop sdkman clojure babashka pnpm node mise playwright mermaid python rust datascience piper tailscale sova starship fonts symlinks git claude claude-skills claude-personal-skills codex codex-skills docker postgres repos pwsh dolphin
 #
 # ---------------------------------------------------------------------------
 # Future improvements (TODO list — discussed but not yet implemented):
@@ -1626,6 +1626,40 @@ install_tailscale() {
     || { log "tailscale: apt install failed"; return 0; }
   log "tailscale: now at $(tailscale version 2>/dev/null | head -1)"
   log "tailscale: next — run 'sudo tailscale up' to authenticate this machine"
+}
+
+# --------------------------------------------------------------------------- #
+# sova: Sova (github.com/Naomarik/sova), via its own installer
+#
+# The installer builds the latest `stable` release in ~/.local/share/sova and
+# writes the ~/.local/bin/sova launcher and an app-menu entry. At a terminal it
+# lists what it will add and asks before it starts. Runs after 'browsers' in
+# DEFAULT_ORDER, since Sova opens in a Chrome window of its own.
+#
+# --no-claude: Claude Code is left to this script's 'claude' section.
+#
+# Skipped when the launcher already exists. REFRESH_SOVA=1 re-runs the
+# installer, which upgrades to the latest stable release.
+#
+# Voice support needs cmake, libvulkan-dev and glslc from the 'apt' section.
+# --------------------------------------------------------------------------- #
+install_sova() {
+  if [[ -x "$HOME/.local/bin/sova" && "${REFRESH_SOVA:-0}" != 1 ]]; then
+    log "sova: already installed (REFRESH_SOVA=1 to upgrade)"
+    return 0
+  fi
+
+  local tmp rc=0
+  tmp="$(mktemp)" || return 1
+  if curl -fsSL -o "$tmp" \
+      https://raw.githubusercontent.com/Naomarik/sova/stable/scripts/install.sh; then
+    bash "$tmp" --no-claude || { rc=$?; log "sova: installer exited $rc"; }
+  else
+    rc=1
+    log "sova: could not download the installer"
+  fi
+  rm -f "$tmp"
+  return "$rc"
 }
 
 # --------------------------------------------------------------------------- #
@@ -3361,6 +3395,9 @@ verify_install() {
   done
   _v_bin mise mise
 
+  # Sova
+  _v_file sova "$HOME/.local/bin/sova"
+
   # starship
   _v_bin starship starship
 
@@ -3693,6 +3730,7 @@ declare -A SECTIONS=(
   [datascience]=install_datascience
   [piper]=install_piper
   [tailscale]=install_tailscale
+  [sova]=install_sova
   [repos]=install_repos
   [browsers]=install_browsers
   [chat]=install_chat
@@ -3769,7 +3807,7 @@ declare -A SECTIONS=(
 # refreshing dev tooling. Re-run a single section with e.g. ./install.sh chat.
 DEFAULT_ORDER=(system-update apt desktop sdkman clojure clojure-tools babashka pnpm node mise python rust starship fonts symlinks gh git \
                claude-skills claude-personal-skills pdd \
-               browsers chat docker vscode ide gaming notes utils \
+               browsers sova chat docker vscode ide gaming notes utils \
                thinkpad cli-tools code-quality codex codex-skills zoom productivity \
                media-extra anki japanese)
 
